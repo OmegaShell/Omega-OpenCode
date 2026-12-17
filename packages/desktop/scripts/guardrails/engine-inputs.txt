@@ -110,7 +110,7 @@ b32dc5da8d84435a6747f16c9401afcfb2c7dcd8 apps/browser-engine/src/preview/handle_
 3174e8d558cd071678ab575595e3849c3bd1c36c apps/browser-engine/src/preview/handler.rs
 18c00599a7bd64ed01b57205d4bffcb6f79346fb apps/browser-engine/src/preview/io_pool.rs
 c496fa1634754782ef646fbbeb9e1af79e97e518 apps/browser-engine/src/preview/mod.rs
-1672992a1135cf7f8e58ee292daa9dc88539c408 apps/browser-engine/src/preview/proxy.rs
+e7bc463f006a260da3be6f73486237ce3213bde9 apps/browser-engine/src/preview/proxy.rs
 d70dc28e9dda7c5760247976664746bec58ee6e5 apps/browser-engine/src/preview/scheme.rs
 22bbf947174b9a06c22390d9b0a1f28c249bf0e9 apps/browser-engine/src/profile.rs
 30a86347290c311e7d8829600cf6b093fe3ae53e apps/browser-engine/src/prompts.rs

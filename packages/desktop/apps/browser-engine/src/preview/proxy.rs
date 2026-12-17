@@ -104,6 +104,18 @@ impl CreditBuffer {
             0
         }
     }
+
+    fn discard(&mut self, mut left: u64) -> (u64, usize) {
+        let mut dropped = 0usize;
+        while left > 0 {
+            let Some(mut front) = self.pop_front() else { break };
+            let drop_n = (front.len() as u64).min(left) as usize;
+            dropped = dropped.saturating_add(drop_n);
+            left -= drop_n as u64;
+            if drop_n < front.len() { self.push(front.split_off(drop_n), true); }
+        }
+        (left, dropped)
+    }
 }
 
 pub struct WaitingRead {
@@ -375,14 +387,41 @@ fn step_proxy(phase: &mut ProxyPhase, event: ProxyEvent<'_>, max_bytes: u64, rev
                 return ProxyEffects::sync(1, 0);
             }
             let want = bytes_to_skip as u64;
-            // Accept ONLY the exact verified range start offset once. For upstream 206 responses
-            // the server already sliced the stream, and for rewritten 200 responses the slicer
-            // already drops `skip_remaining` bytes, so CEF's initial skip must not skip twice.
-            if !s.slicer.skipped_initial && s.head.range_start == Some(want) {
-                s.slicer.skipped_initial = true;
-                return ProxyEffects::sync(1, bytes_to_skip);
+            match s.head.status {
+                // For `206 Partial Content`, accept ONLY the exact verified `Content-Range` start
+                // offset once (the server already sliced at `range_start`); refuse any other skip.
+                206 if !s.slicer.skipped_initial && s.head.range_start == Some(want) => {
+                    s.slicer.skipped_initial = true;
+                    ProxyEffects::sync(1, bytes_to_skip)
+                }
+                // On a plain `200 OK` response (for example an artifact request carrying a
+                // Range header that was not normalized), discard `want` bytes from buffered and
+                // incoming chunks so CEF never receives offset-0 bytes when skipping to an offset.
+                200 if s.slicer.skip_remaining.saturating_add(want) <= max_bytes => {
+                    let available = if s.eof.is_some() {
+                        Some(s.buffer.queued_bytes as u64)
+                    } else {
+                        s.slicer.upstream_length.map(|cl| {
+                            let unreceived = cl
+                                .saturating_sub(s.slicer.total_received)
+                                .saturating_sub(s.slicer.skip_remaining);
+                            (s.buffer.queued_bytes as u64).saturating_add(unreceived)
+                        })
+                    };
+                    if available.is_some_and(|avail| want > avail) {
+                        return ProxyEffects::err();
+                    }
+                    let (left, dropped) = s.buffer.discard(want);
+                    s.slicer.skip_remaining = s.slicer.skip_remaining.saturating_add(left);
+                    let credit = if s.eof.is_none() && !s.cancel_notified {
+                        s.buffer.ack(dropped, left > 0)
+                    } else {
+                        0
+                    };
+                    ProxyEffects { credit, ..ProxyEffects::sync(1, bytes_to_skip) }
+                }
+                _ => ProxyEffects::err(),
             }
-            ProxyEffects::err()
         }
         ProxyEvent::Read { data_out_addr, max_len, callback } => {
             let ProxyPhase::Streaming(s) = phase else { return ProxyEffects::err() };
